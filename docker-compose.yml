@@ -1,0 +1,83 @@
+version: '3.9'
+
+# ─────────────────────────────────────────────────────────────────────────────
+# TradeMind AI — Docker Compose
+#
+# Services:
+#   trading-ai       → Python FastAPI AI service        (port 8000, internal)
+#   trading-backend  → Java Spring Boot REST API        (port 8080, internal)
+#   trading-frontend → Vue.js + Nginx (serves UI + proxies /api) (port 80, PUBLIC)
+#
+# Access the app at: http://localhost  (or your server's IP/domain)
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Python AI Microservice ──────────────────────────────────────
+  trading-ai:
+    build:
+      context: ./trading-ai
+      dockerfile: Dockerfile
+    container_name: trading-ai
+    restart: unless-stopped
+    ports:
+      - "8000:8000"   # Exposed for direct testing; remove in production
+    environment:
+      # ─────────────────────────────────────────────────────────────
+      # If you set USE_CLAUDE_API = True in main.py, add your key here:
+      # ANTHROPIC_API_KEY: "sk-ant-your-key-here"
+      # ─────────────────────────────────────────────────────────────
+      PYTHONUNBUFFERED: "1"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - trading-network
+
+  # ── Java Spring Boot Backend ────────────────────────────────────
+  trading-backend:
+    build:
+      context: ./trading-backend
+      dockerfile: Dockerfile
+    container_name: trading-backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"   # Exposed for direct testing; remove in production
+    environment:
+      # Overrides the property in application.properties
+      AI_SERVICE_URL: http://trading-ai:8000
+      SPRING_AI_SERVICE_URL: http://trading-ai:8000
+    depends_on:
+      trading-ai:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - trading-network
+
+  # ── Vue.js Frontend (Nginx) ─────────────────────────────────────
+  trading-frontend:
+    build:
+      context: ./trading-frontend
+      dockerfile: Dockerfile
+    container_name: trading-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"       # THE main public port — this is what users visit
+    depends_on:
+      trading-backend:
+        condition: service_healthy
+    networks:
+      - trading-network
+
+# ── Shared network ─────────────────────────────────────────────────
+networks:
+  trading-network:
+    driver: bridge
